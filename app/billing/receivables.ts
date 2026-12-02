@@ -1,5 +1,5 @@
 import { invoiceMoney, validDate, type IssuedInvoice } from "./invoice";
-import { decodeInvoices, invoiceSnapshot } from "./store";
+import { updateWorkspace } from "./workspace";
 
 export const paymentMethods = ["Bank transfer", "UPI", "Card", "Cash"] as const;
 type PaymentMethod = (typeof paymentMethods)[number];
@@ -12,66 +12,6 @@ type PaymentInput = {
   reference: string;
 };
 export type Payment = PaymentInput & { id: string };
-
-const storageKey = "oneledger-payments-v1";
-const adjustmentsKey = "oneledger-adjustments-v1";
-const ledgerLock = "oneledger-receivables";
-
-export function subscribePayments(notify: () => void) {
-  function sync(event: StorageEvent) {
-    if (
-      event.key === null ||
-      event.key === storageKey ||
-      event.key === adjustmentsKey
-    )
-      notify();
-  }
-  window.addEventListener("storage", sync);
-  window.addEventListener(storageKey, notify);
-  window.addEventListener(adjustmentsKey, notify);
-  return () => {
-    window.removeEventListener("storage", sync);
-    window.removeEventListener(storageKey, notify);
-    window.removeEventListener(adjustmentsKey, notify);
-  };
-}
-
-export function paymentSnapshot() {
-  try {
-    return localStorage.getItem(storageKey) ?? "[]";
-  } catch {
-    return "[]";
-  }
-}
-
-function readPayments(snapshot: string): Payment[] {
-  const rows: unknown = JSON.parse(snapshot);
-  if (
-    !Array.isArray(rows) ||
-    rows.some(
-      (row) =>
-        !row ||
-        typeof row.id !== "string" ||
-        typeof row.invoice !== "string" ||
-        !Number.isSafeInteger(row.amount) ||
-        row.amount <= 0 ||
-        typeof row.day !== "string" ||
-        !validDate(row.day) ||
-        !paymentMethods.includes(row.method) ||
-        typeof row.reference !== "string",
-    )
-  )
-    throw new Error("Payment records could not be read.");
-  return rows;
-}
-
-export function decodePayments(snapshot: string) {
-  try {
-    return readPayments(snapshot);
-  } catch {
-    return [];
-  }
-}
 
 export function paidAgainst(rows: Payment[], invoice: string) {
   return rows.reduce(
@@ -90,11 +30,11 @@ export class PaymentError extends Error {
 }
 
 export async function recordPayment(id: string, input: PaymentInput) {
-  function save() {
-    const rows = readPayments(localStorage.getItem(storageKey) ?? "[]");
+  return updateWorkspace((workspace) => {
+    const rows = workspace.payments;
     const existing = rows.find((row) => row.id === id);
     if (existing) return existing;
-    const invoice = decodeInvoices(invoiceSnapshot()).find(
+    const invoice = workspace.invoices.find(
       (row) => row.number === input.invoice,
     );
     if (!invoice)
@@ -104,11 +44,7 @@ export async function recordPayment(id: string, input: PaymentInput) {
         "day",
         "Enter a date on or after the invoice issue date.",
       );
-    const { balance } = invoiceBalance(
-      invoice,
-      rows,
-      readAdjustments(localStorage.getItem(adjustmentsKey) ?? "[]"),
-    );
+    const { balance } = invoiceBalance(invoice, rows, workspace.adjustments);
     if (
       !Number.isSafeInteger(input.amount) ||
       input.amount <= 0 ||
@@ -139,11 +75,9 @@ export async function recordPayment(id: string, input: PaymentInput) {
         "A payment with this reference already exists for this invoice and method.",
       );
     const payment = { ...input, id, reference };
-    localStorage.setItem(storageKey, JSON.stringify([payment, ...rows]));
-    window.dispatchEvent(new Event(storageKey));
+    rows.unshift(payment);
     return payment;
-  }
-  return navigator.locks ? navigator.locks.request(ledgerLock, save) : save();
+  });
 }
 
 export type CreditNote = {
@@ -164,52 +98,11 @@ export type Refund = {
   day: string;
   reference: string;
 };
-type Adjustment = CreditNote | Refund;
+export type Adjustment = CreditNote | Refund;
 type AdjustmentInput = Omit<CreditNote, "id" | "number"> | Omit<Refund, "id">;
 
-export function adjustmentSnapshot() {
-  try {
-    return localStorage.getItem(adjustmentsKey) ?? "[]";
-  } catch {
-    return "[]";
-  }
-}
-
-function readAdjustments(snapshot: string): Adjustment[] {
-  const rows: unknown = JSON.parse(snapshot);
-  if (
-    !Array.isArray(rows) ||
-    rows.some(
-      (row) =>
-        !row ||
-        typeof row.id !== "string" ||
-        typeof row.invoice !== "string" ||
-        !Number.isSafeInteger(row.amount) ||
-        row.amount <= 0 ||
-        typeof row.day !== "string" ||
-        !validDate(row.day) ||
-        (row.kind === "credit"
-          ? typeof row.number !== "string" || typeof row.reason !== "string"
-          : row.kind !== "refund" ||
-            typeof row.creditId !== "string" ||
-            typeof row.reference !== "string"),
-    )
-  ) {
-    throw new Error("Credit records could not be read.");
-  }
-  return rows;
-}
-
-export function decodeAdjustments(snapshot: string) {
-  try {
-    return readAdjustments(snapshot);
-  } catch {
-    return [];
-  }
-}
-
-export function invoiceBalance(
-  invoice: IssuedInvoice,
+export function invoiceBalance<T extends IssuedInvoice>(
+  invoice: T,
   payments: Payment[],
   adjustments: Adjustment[],
 ) {
@@ -234,8 +127,8 @@ export function invoiceBalance(
   };
 }
 
-export function withBalances(
-  invoices: IssuedInvoice[],
+export function withBalances<T extends IssuedInvoice>(
+  invoices: T[],
   payments: Payment[],
   adjustments: Adjustment[],
 ) {
@@ -257,16 +150,16 @@ export function remainingOnCredit(credit: CreditNote, rows: Adjustment[]) {
 }
 
 export async function recordAdjustment(id: string, input: AdjustmentInput) {
-  function save() {
-    const rows = readAdjustments(localStorage.getItem(adjustmentsKey) ?? "[]");
+  return updateWorkspace((workspace) => {
+    const rows = workspace.adjustments;
     const existing = rows.find((row) => row.id === id);
     if (existing) return existing;
-    const invoice = decodeInvoices(invoiceSnapshot()).find(
+    const invoice = workspace.invoices.find(
       (row) => row.number === input.invoice,
     );
     if (!invoice)
       throw new PaymentError("invoice", "Choose an issued invoice.");
-    const payments = readPayments(localStorage.getItem(storageKey) ?? "[]");
+    const payments = workspace.payments;
     const balance = invoiceBalance(invoice, payments, rows);
     const credit =
       input.kind === "refund"
@@ -315,10 +208,16 @@ export async function recordAdjustment(id: string, input: AdjustmentInput) {
         );
       const number =
         "CN-" +
-        String(rows.filter((row) => row.kind === "credit").length + 1).padStart(
-          4,
-          "0",
-        );
+        String(
+          Math.max(
+            0,
+            ...rows.flatMap((row) =>
+              row.kind === "credit" && /^CN-\d+$/.test(row.number)
+                ? [Number(row.number.slice(3))]
+                : [],
+            ),
+          ) + 1,
+        ).padStart(4, "0");
       entry = { ...input, id, number, reason };
     } else {
       const reference = input.reference.trim();
@@ -340,9 +239,7 @@ export async function recordAdjustment(id: string, input: AdjustmentInput) {
       }
       entry = { ...input, id, reference };
     }
-    localStorage.setItem(adjustmentsKey, JSON.stringify([entry, ...rows]));
-    window.dispatchEvent(new Event(adjustmentsKey));
+    rows.unshift(entry);
     return entry;
-  }
-  return navigator.locks ? navigator.locks.request(ledgerLock, save) : save();
+  });
 }

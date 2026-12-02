@@ -6,44 +6,17 @@ import {
   type Posting,
 } from "../dashboard/model";
 import { billingToday } from "./invoice";
-import {
-  adjustmentSnapshot,
-  decodeAdjustments,
-  decodePayments,
-  paymentSnapshot,
-  subscribePayments,
-  withBalances,
-} from "./receivables";
-import {
-  decodeInvoices,
-  emptyInvoiceSnapshot,
-  invoiceSnapshot,
-  subscribeInvoices,
-} from "./store";
+import { withBalances } from "./receivables";
+import { useWorkspace } from "./workspace";
 
 const noClockChanges = () => () => {};
 
-export function useBrowserLedger() {
-  const issued = useSyncExternalStore(
-    subscribeInvoices,
-    invoiceSnapshot,
-    emptyInvoiceSnapshot,
-  );
-  const receipts = useSyncExternalStore(
-    subscribePayments,
-    paymentSnapshot,
-    emptyInvoiceSnapshot,
-  );
-  const adjustments = useSyncExternalStore(
-    subscribePayments,
-    adjustmentSnapshot,
-    emptyInvoiceSnapshot,
-  );
+export function useDemoLedger() {
+  const workspace = useWorkspace();
   const today = useSyncExternalStore(noClockChanges, billingToday, () => asOf);
   return useMemo(() => {
-    const payments = decodePayments(receipts);
-    const credits = decodeAdjustments(adjustments);
-    const rows = withBalances(decodeInvoices(issued), payments, credits);
+    const { payments, adjustments: credits } = workspace;
+    const rows = withBalances(workspace.invoices, payments, credits);
     const invoiceRows: Invoice[] = rows.map((row) => {
       const base = { customer: row.customer, invoice: row.number };
       const events: Posting[] = [
@@ -59,7 +32,9 @@ export function useBrowserLedger() {
           .map(
             (payment): Posting => ({
               ...base,
-              id: "PAY-" + payment.id.slice(0, 8),
+              id: payment.id.startsWith("PAY-")
+                ? payment.id
+                : "PAY-" + payment.id.slice(0, 8),
               day: payment.day,
               amount: payment.amount / 100,
               kind: "Payment",
@@ -88,7 +63,7 @@ export function useBrowserLedger() {
       return {
         id: row.number,
         customer: row.customer,
-        country: "",
+        country: row.country ?? "",
         day: row.issueDate,
         due: row.dueDate,
         amount: row.total / 100,
@@ -101,5 +76,5 @@ export function useBrowserLedger() {
       };
     });
     return createLedger(invoiceRows, today);
-  }, [issued, receipts, adjustments, today]);
+  }, [workspace, today]);
 }

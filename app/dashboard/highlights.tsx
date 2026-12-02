@@ -129,11 +129,7 @@ export function Highlights({
   inspect: Inspect;
   ledger: Ledger;
 }) {
-  const { asOf, customers, invoices, openInvoices, overdue, sample } = ledger;
-  const largest = customers
-    .filter((row) => row.balance > 0)
-    .sort((a, b) => b.balance - a.balance)
-    .slice(0, 4);
+  const { asOf, customers, invoices, openInvoices, overdue } = ledger;
   const [note, setNote] = useState(0);
   const [country, setCountry] = useState(0);
   const notes = [
@@ -256,135 +252,81 @@ export function Highlights({
           </button>
         </div>
       </section>
-      {!sample ? (
-        <section className="tile region-card">
-          <header>
-            <h2>
-              Outstanding
-              <br />
-              by customer
-            </h2>
-            <a
-              className="round"
-              href="#customer-statement"
-              aria-label="Open customer statements"
-            >
-              <Icon name="diagonal" />
-            </a>
-          </header>
-          {largest.length === 0 ? (
-            <p className="sub">No customer balances due.</p>
-          ) : (
-            <div className="ranking">
-              <p className="sub">
-                Total due <strong>{money(balanceTotal(openInvoices))}</strong>
-              </p>
-              {largest.map((row) => (
-                <button
-                  key={row.name}
-                  onClick={() =>
-                    inspect({
-                      title: row.name,
-                      invoices: row.rows.filter(
-                        (invoice) => invoice.balance > 0,
-                      ),
-                    })
-                  }
-                >
-                  <span>
-                    {row.name}
-                    <b>{money(row.balance)}</b>
-                  </span>
-                  <i>
-                    <em
-                      style={{
-                        width: (100 * row.balance) / largest[0].balance + "%",
-                        background: "var(--accent)",
-                      }}
-                    />
-                  </i>
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
-      ) : (
-        <section className="tile region-card">
-          <header>
-            <h2>
-              Top customers
-              <br />
-              by country
-            </h2>
-            <Round
-              icon="diagonal"
-              label="Inspect country invoices"
-              onClick={inspectRegion}
+      <section className="tile region-card">
+        <header>
+          <h2>
+            Top customers
+            <br />
+            by country
+          </h2>
+          <Round
+            icon="diagonal"
+            label="Inspect country invoices"
+            onClick={inspectRegion}
+          />
+        </header>
+        <div className="map">
+          <svg
+            className="streets"
+            width="100%"
+            height="100%"
+            aria-hidden="true"
+          >
+            <defs>
+              <pattern
+                id="blocks"
+                width="102"
+                height="76"
+                patternUnits="userSpaceOnUse"
+              >
+                <rect
+                  x="4"
+                  y="7"
+                  rx="9"
+                  width="90"
+                  height="57"
+                  fill="#e6e6e4"
+                />
+                <path d="M0 0v76m0-3h102" stroke="white" strokeWidth="5" />
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#blocks)" />
+            <path
+              d="M-30 220 600 -80"
+              stroke="white"
+              strokeWidth="8"
+              opacity=".85"
             />
-          </header>
-          <div className="map">
-            <svg
-              className="streets"
-              width="100%"
-              height="100%"
-              aria-hidden="true"
-            >
-              <defs>
-                <pattern
-                  id="blocks"
-                  width="102"
-                  height="76"
-                  patternUnits="userSpaceOnUse"
-                >
-                  <rect
-                    x="4"
-                    y="7"
-                    rx="9"
-                    width="90"
-                    height="57"
-                    fill="#e6e6e4"
-                  />
-                  <path d="M0 0v76m0-3h102" stroke="white" strokeWidth="5" />
-                </pattern>
-              </defs>
-              <rect width="100%" height="100%" fill="url(#blocks)" />
-              <path
-                d="M-30 220 600 -80"
-                stroke="white"
-                strokeWidth="8"
-                opacity=".85"
-              />
-            </svg>
-            <div className="flags">
-              {countries.map((c, i) => (
-                <button
-                  key={c.code}
-                  title={c.name}
-                  aria-label={"Show " + c.name}
-                  aria-pressed={country === i}
-                  onClick={() => setCountry(i)}
-                >
-                  {c.flag}
-                </button>
-              ))}
-            </div>
-            <div
-              className="map-pin"
-              style={{ left: geo.x + "%", top: geo.y + "%" }}
-            >
-              <span>{geo.flag}</span>
-            </div>
-            <button className="map-result" onClick={inspectRegion}>
-              <i>{geo.flag}</i>
-              <strong>{accounts.length}</strong>
-              <small>{geo.name}</small>
-              <b>
-                <Icon name="diagonal" size={13} />
-              </b>
-            </button>
+          </svg>
+          <div className="flags">
+            {countries.map((c, i) => (
+              <button
+                key={c.code}
+                title={c.name}
+                aria-label={"Show " + c.name}
+                aria-pressed={country === i}
+                onClick={() => setCountry(i)}
+              >
+                {c.flag}
+              </button>
+            ))}
           </div>
-        </section>
-      )}
+          <div
+            className="map-pin"
+            style={{ left: geo.x + "%", top: geo.y + "%" }}
+          >
+            <span>{geo.flag}</span>
+          </div>
+          <button className="map-result" onClick={inspectRegion}>
+            <i>{geo.flag}</i>
+            <strong>{accounts.length}</strong>
+            <small>{geo.name}</small>
+            <b>
+              <Icon name="diagonal" size={13} />
+            </b>
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

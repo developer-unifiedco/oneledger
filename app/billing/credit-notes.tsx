@@ -1,55 +1,21 @@
-import {
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type FormEvent,
-} from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Dropdown } from "../components/dropdown";
-import { dateLabel, recent } from "../dashboard/model";
-import { EventTable } from "../dashboard/ui";
+import { dateLabel } from "../dashboard/model";
 import { billingToday, invoiceMoney, paiseInput, parsePaise } from "./invoice";
 import {
-  adjustmentSnapshot,
-  decodeAdjustments,
-  decodePayments,
   PaymentError,
-  paymentSnapshot,
   recordAdjustment,
   remainingOnCredit,
-  subscribePayments,
   withBalances,
 } from "./receivables";
-import {
-  decodeInvoices,
-  emptyInvoiceSnapshot,
-  invoiceSnapshot,
-  subscribeInvoices,
-} from "./store";
-
-const sampleCredits = recent.filter((row) => row.kind === "Credit");
+import { useWorkspace } from "./workspace";
 
 export function CreditNotes() {
-  const issued = useSyncExternalStore(
-    subscribeInvoices,
-    invoiceSnapshot,
-    emptyInvoiceSnapshot,
-  );
-  const payments = useSyncExternalStore(
-    subscribePayments,
-    paymentSnapshot,
-    emptyInvoiceSnapshot,
-  );
-  const credits = useSyncExternalStore(
-    subscribePayments,
-    adjustmentSnapshot,
-    emptyInvoiceSnapshot,
-  );
-  const ledger = useMemo(() => decodeAdjustments(credits), [credits]);
+  const workspace = useWorkspace();
+  const { payments, adjustments: ledger } = workspace;
   const invoices = useMemo(
-    () =>
-      withBalances(decodeInvoices(issued), decodePayments(payments), ledger),
-    [issued, payments, ledger],
+    () => withBalances(workspace.invoices, payments, ledger),
+    [workspace, payments, ledger],
   );
   const creditable = invoices.filter((row) => row.total > row.credit);
   const notes = ledger.filter((row) => row.kind === "credit");
@@ -416,7 +382,7 @@ export function CreditNotes() {
               </table>
             </div>
           ) : (
-            <p className="sub">No credit notes issued in this browser yet.</p>
+            <p className="sub">No credit notes issued yet.</p>
           )}
           {refunds.length > 0 && (
             <div className="table-scroll mt-4">
@@ -451,10 +417,6 @@ export function CreditNotes() {
             </div>
           )}
         </section>
-        <details className="tile invoice-samples">
-          <summary>Sample credit notes ({sampleCredits.length})</summary>
-          <EventTable rows={sampleCredits} />
-        </details>
       </div>
     </div>
   );

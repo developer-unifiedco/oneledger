@@ -38,8 +38,8 @@ const clients = [
   ["Salt Paper", "IN"],
   ["Vista Supply", "IN"],
 ];
-export const channels = ["Bank", "UPI", "Card"] as const;
-export type Channel = (typeof channels)[number] | "Cash";
+export const channels = ["Bank", "UPI", "Card", "Cash"] as const;
+export type Channel = (typeof channels)[number];
 export type Kind = "Invoice" | "Payment" | "Credit" | "Refund";
 export type Posting = {
   id: string;
@@ -65,8 +65,6 @@ export type Invoice = {
   balance: number;
   events: Posting[];
 };
-export const dateAt = (month: number, day: number) =>
-  new Date(Date.UTC(2026, month, day)).toISOString().slice(0, 10);
 export function shift(day: string, n: number) {
   return new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);
 }
@@ -97,22 +95,23 @@ function makeInvoice(
   payment: number,
   paidOn: string,
   credit: number,
+  through: string,
 ): Invoice {
   const suffix = String(number).padStart(4, "0");
   const id = "INV-" + suffix;
   const [customer, country] = clients[client];
   const base = { customer, invoice: id };
   const events: Posting[] = [{ ...base, id, kind: "Invoice", day, amount }];
-  if (payment && paidOn <= asOf)
+  if (payment && paidOn <= through)
     events.push({
       ...base,
       id: "PAY-" + suffix,
       day: paidOn,
       kind: "Payment",
       amount: payment,
-      channel: channels[number % 3],
+      channel: channels[number % channels.length],
     });
-  if (credit && shift(day, 1) <= asOf)
+  if (credit && shift(day, 1) <= through)
     events.push({
       ...base,
       id: "CN-" + suffix,
@@ -148,19 +147,39 @@ export function sumEvents(rows: Posting[], kind: Kind) {
 }
 
 // Deterministic demonstration ledger. Invoice balances and all reports use the same postings.
-function demoInvoices() {
+export function demoInvoices(through: string) {
+  const [year, month, today] = through.split("-").map(Number);
   const rows = [
-    makeInvoice(1, 0, "2026-12-01", "2026-12-02", 10000, 4000, asOf, 1000),
+    makeInvoice(
+      1,
+      0,
+      shift(through, -1),
+      through,
+      10000,
+      4000,
+      through,
+      1000,
+      through,
+    ),
   ];
   let sequence = 2;
-  for (let month = 3; month <= 11; month++) {
-    const count = month === 11 ? 4 : [8, 10, 7, 13, 10, 15, 11][month % 7];
+  for (let index = 0; index < 9; index++) {
+    const monthIndex = month - 9 + index;
+    const currentMonth = index === 8;
+    const count = currentMonth ? 4 : [8, 10, 7, 13, 10, 15, 11, 9][index];
     for (let i = 0; i < count; i++) {
       const n = sequence++;
-      const day = dateAt(
-        month,
-        month === 11 ? 1 + (i % 2) : 1 + ((i * 5 + month * 2) % 28),
-      );
+      const day = new Date(
+        Date.UTC(
+          year,
+          monthIndex,
+          currentMonth
+            ? Math.min(today, 1 + (i % 2))
+            : 1 + ((i * 5 + index * 2) % 28),
+        ),
+      )
+        .toISOString()
+        .slice(0, 10);
       const amount = 3500 + ((n * 137) % 211) * 100;
       const credit = n % 7 === 0 ? 1000 : 0;
       const share = n % 13 === 0 ? 0 : n % 6 === 0 ? 0.5 : 1;
@@ -174,6 +193,7 @@ function demoInvoices() {
           Math.round((amount - credit) * share),
           shift(day, 1 + (n % 23)),
           credit,
+          through,
         ),
       );
     }
@@ -182,7 +202,6 @@ function demoInvoices() {
     (a, b) => b.day.localeCompare(a.day) || a.id.localeCompare(b.id),
   );
 }
-export const invoices = demoInvoices();
 const eventOrder: Record<Kind, number> = {
   Invoice: 0,
   Payment: 1,
@@ -191,9 +210,8 @@ const eventOrder: Record<Kind, number> = {
 };
 export const balanceTotal = (rows: Invoice[]) =>
   sumMoney(rows.map((row) => row.balance));
-export const times = ["8 AM", "10 AM", "12 PM", "3 PM", "5 PM"];
 
-export function createLedger(invoices: Invoice[], day: string, sample = false) {
+export function createLedger(invoices: Invoice[], day: string) {
   const postings = invoices
     .flatMap((row) => row.events)
     .sort(
@@ -256,7 +274,6 @@ export function createLedger(invoices: Invoice[], day: string, sample = false) {
   return {
     invoices,
     asOf: day,
-    sample,
     postings,
     openInvoices,
     overdue,
@@ -264,20 +281,7 @@ export function createLedger(invoices: Invoice[], day: string, sample = false) {
     customers,
     monthsSeries,
     aging,
-    channels: sample ? [...channels] : [...channels, "Cash" as const],
+    channels,
   };
 }
 export type Ledger = ReturnType<typeof createLedger>;
-export const demoLedger = createLedger(invoices, asOf, true);
-export const { recent } = demoLedger;
-
-export const followups = demoLedger.openInvoices.map((row, i) => ({
-  row,
-  day:
-    row.id === "INV-0001"
-      ? asOf
-      : row.due < asOf
-        ? shift(asOf, i % 9)
-        : row.due,
-  slot: row.id === "INV-0001" ? 1 : i % times.length,
-}));

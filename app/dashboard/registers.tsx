@@ -4,7 +4,7 @@ import { CreditNotes } from "../billing/credit-notes";
 import { Customers } from "./customers";
 import { type Ledger, type Section } from "./model";
 import { type Inspect } from "./ui";
-import { RevenueChart, Schedule } from "./charts";
+import { RevenueChart } from "./charts";
 import { CollectionsReport, DueCalendar, OpenReceivables } from "./reports";
 
 export function Register({
@@ -24,11 +24,7 @@ export function Register({
   if (section === "Collections")
     return (
       <div className="collection-layout">
-        {ledger.sample ? (
-          <Schedule inspect={inspect} />
-        ) : (
-          <DueCalendar ledger={ledger} inspect={inspect} />
-        )}
+        <DueCalendar ledger={ledger} inspect={inspect} />
         <OpenReceivables ledger={ledger} inspect={inspect} />
       </div>
     );

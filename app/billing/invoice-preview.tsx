@@ -15,7 +15,6 @@ export type InvoicePreviewData = {
     amount?: number;
   }[];
   total: number;
-  sample?: boolean;
   paid?: number;
   credit?: number;
   refunded?: number;
@@ -31,10 +30,12 @@ export function InvoicePreview({
   data,
   heading,
   printable,
+  editDueDate,
 }: {
   data: InvoicePreviewData;
   heading: Ref<HTMLHeadingElement>;
   printable: boolean;
+  editDueDate?: () => void;
 }) {
   const paid = data.paid ?? 0;
   const credit = data.credit ?? 0;
@@ -46,15 +47,26 @@ export function InvoicePreview({
         <h2 id="invoice-preview-title" ref={heading} tabIndex={-1}>
           Invoice preview
         </h2>
-        {printable && (
-          <button
-            className="invoice-action invoice-secondary"
-            type="button"
-            onClick={() => window.print()}
-          >
-            <Icon name="printer" size={16} /> Print / Save PDF
-          </button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {editDueDate && (
+            <button
+              type="button"
+              className="invoice-action invoice-secondary"
+              onClick={editDueDate}
+            >
+              Edit due date
+            </button>
+          )}
+          {printable && (
+            <button
+              className="invoice-action invoice-secondary"
+              type="button"
+              onClick={() => window.print()}
+            >
+              <Icon name="printer" size={16} /> Print / Save PDF
+            </button>
+          )}
+        </div>
       </div>
       <article
         className="invoice-paper"
@@ -141,7 +153,7 @@ export function InvoicePreview({
           </div>
         </dl>
         <footer>
-          <span>{data.sample ? "Sample invoice" : "OneLedger"}</span>
+          <span>OneLedger</span>
           <span>Currency: INR</span>
         </footer>
       </article>

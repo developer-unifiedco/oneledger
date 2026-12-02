@@ -23,4 +23,4 @@
 
 ## Local development
 
-Open **Invoices → New invoice**. Issued invoices are saved in this browser and drafts are restored in the same tab. Use the live invoice preview to print or save a PDF through the browser. Import an existing OneLedger JSON backup from the issued invoice register. Use **Payments** to record full and partial payments against invoices in the same browser. Use **Credit notes** to apply credits and record refunds. **Customers**, **Collections**, **Reports** and the **Dashboard** read the same browser ledger. Select **Sample data** in those views to demonstrate the seeded ledger independently.
+OneLedger opens with sample invoices, payments, credits, a refund, and customer balances. All menus use the same demo workspace. New invoices, changes to invoice due dates, payments, credits, and refunds are saved in this browser and survive reloads. Existing records from the earlier prototype are carried into the workspace automatically. Draft invoices are restored in the same tab. Use the invoice preview to print or save a PDF.

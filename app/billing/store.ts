@@ -1,78 +1,45 @@
-import {
-  validateInvoice,
-  type InvoiceData,
-  type IssuedInvoice,
-} from "./invoice";
+import { validateInvoice, validDate, type InvoiceData } from "./invoice";
 
-type SavedInvoice = IssuedInvoice & { requestKey?: string };
-
-const storageKey = "oneledger-issued-invoices-v1";
-const changeEvent = "oneledger:invoices";
-
-export function subscribeInvoices(notify: () => void) {
-  function onStorage(event: StorageEvent) {
-    if (event.key === null || event.key === storageKey) notify();
-  }
-  window.addEventListener("storage", onStorage);
-  window.addEventListener(changeEvent, notify);
-  return () => {
-    window.removeEventListener("storage", onStorage);
-    window.removeEventListener(changeEvent, notify);
-  };
-}
-
-export function invoiceSnapshot() {
-  try {
-    return localStorage.getItem(storageKey) ?? "[]";
-  } catch {
-    return "[]";
-  }
-}
-export const emptyInvoiceSnapshot = () => "[]";
-
-export function decodeInvoices(snapshot: string): SavedInvoice[] {
-  try {
-    return normalizeInvoices(JSON.parse(snapshot));
-  } catch {
-    return [];
-  }
-}
-
-async function updateInvoices(
-  update: (rows: SavedInvoice[]) => SavedInvoice[],
-) {
-  function save() {
-    const rows = normalizeInvoices(
-      JSON.parse(localStorage.getItem(storageKey) ?? "[]"),
-    );
-    const next = update(rows);
-    if (next !== rows) {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-      window.dispatchEvent(new Event(changeEvent));
-    }
-    return next;
-  }
-  return navigator.locks ? navigator.locks.request(storageKey, save) : save();
-}
+import { updateWorkspace, type SavedInvoice } from "./workspace";
 
 export async function issueBrowserInvoice(
   requestKey: string,
   data: InvoiceData,
 ) {
-  const rows = await updateInvoices((current) => {
-    if (current.some((row) => row.requestKey === requestKey)) return current;
+  return updateWorkspace((workspace) => {
+    const existing = workspace.invoices.find(
+      (row) => row.requestKey === requestKey,
+    );
+    if (existing) return existing;
     const sequence =
-      Math.max(0, ...current.map((row) => Number(row.number.slice(3)))) + 1;
-    return [
-      {
-        ...data,
-        number: "OL-" + String(sequence).padStart(4, "0"),
-        requestKey,
-      },
-      ...current,
-    ];
+      Math.max(
+        0,
+        ...workspace.invoices
+          .filter((row) => row.number.startsWith("OL-"))
+          .map((row) => Number(row.number.slice(3))),
+      ) + 1;
+    const country = workspace.invoices.find(
+      (row) => row.customer === data.customer && row.country,
+    )?.country;
+    const invoice = {
+      ...data,
+      number: "OL-" + String(sequence).padStart(4, "0"),
+      requestKey,
+      country,
+    };
+    workspace.invoices.unshift(invoice);
+    return invoice;
   });
-  return rows.find((row) => row.requestKey === requestKey)!;
+}
+
+export async function updateInvoiceDueDate(number: string, dueDate: string) {
+  return updateWorkspace((workspace) => {
+    const invoice = workspace.invoices.find((row) => row.number === number);
+    if (!invoice) throw new Error("This invoice is unavailable.");
+    if (!validDate(dueDate) || dueDate < invoice.issueDate)
+      throw new Error("Enter a due date on or after the issue date.");
+    invoice.dueDate = dueDate;
+  });
 }
 
 export async function importInvoices(file: File) {
@@ -87,7 +54,8 @@ export async function importInvoices(file: File) {
     void requestKey;
     return row;
   });
-  await updateInvoices((current) => {
+  await updateWorkspace((workspace) => {
+    const current = workspace.invoices;
     const newRows = imported.filter((row) => {
       const existing = current.find((item) => item.number === row.number);
       if (!existing) return true;
@@ -103,11 +71,7 @@ export async function importInvoices(file: File) {
       }
       return false;
     });
-    return newRows.length
-      ? [...current, ...newRows].sort(
-          (a, b) => Number(b.number.slice(3)) - Number(a.number.slice(3)),
-        )
-      : current;
+    workspace.invoices = [...newRows.reverse(), ...current];
   });
 }
 

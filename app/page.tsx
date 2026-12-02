@@ -10,11 +10,11 @@ import {
   type CSSProperties,
 } from "react";
 import { Highlights } from "./dashboard/highlights";
-import { RevenueChart, Schedule } from "./dashboard/charts";
+import { RevenueChart } from "./dashboard/charts";
 import { Analytics } from "./dashboard/analytics";
-import { Dropdown } from "./components/dropdown";
 import { DueCalendar } from "./dashboard/reports";
-import { useBrowserLedger } from "./billing/report-ledger";
+import { useDemoLedger } from "./billing/report-ledger";
+import { initializeWorkspace } from "./billing/workspace";
 import { Register } from "./dashboard/registers";
 import { Icon } from "./dashboard/ledger-icon";
 import { Count, DetailView, Modal, type Detail } from "./dashboard/ui";
@@ -22,7 +22,6 @@ import {
   balanceTotal,
   compact,
   dateLabel,
-  demoLedger,
   type Ledger,
   money,
   routes,
@@ -190,18 +189,10 @@ export default function Home() {
     storedTheme,
     () => "fusion" as Theme,
   );
-  const browserLedger = useBrowserLedger();
-  const [source, setSource] = useState<"Browser ledger" | "Sample data">(
-    "Browser ledger",
-  );
-  const canChooseSource = [
-    "Dashboard",
-    "Customers",
-    "Collections",
-    "Reports",
-  ].includes(section);
-  const ledger =
-    canChooseSource && source === "Sample data" ? demoLedger : browserLedger;
+  const ledger = useDemoLedger();
+  useEffect(() => {
+    void initializeWorkspace();
+  }, []);
   const { asOf, customers, invoices, openInvoices, overdue, postings } = ledger;
   const current = postings.filter(
     (row) => row.day > shift(asOf, -30) && row.day <= asOf,
@@ -213,18 +204,6 @@ export default function Home() {
     { label: "Invoiced", kind: "Invoice" },
     { label: "Cash received", kind: "Payment" },
   ] as const;
-  const picker = (
-    <Dropdown
-      appearance="compact"
-      label="Reporting data"
-      value={source}
-      onChange={setSource}
-      options={["Browser ledger", "Sample data"].map((value) => ({
-        value: value as typeof source,
-        label: value,
-      }))}
-    />
-  );
   const [fallback, setFallback] = useState<Theme>();
   const theme = fallback ?? saved;
   const [overlay, setOverlay] = useState<Overlay>(null);
@@ -332,7 +311,6 @@ export default function Home() {
               <p className="sub">
                 Through {dateLabel(asOf, { dateStyle: "long" })}
               </p>
-              {picker}
             </div>
             {!invoices.length && (
               <div className="dashboard-empty flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white p-4">
@@ -397,11 +375,7 @@ export default function Home() {
             <Highlights inspect={setOverlay} ledger={ledger} />
             <div className="middle">
               <RevenueChart inspect={setOverlay} ledger={ledger} />
-              {ledger.sample ? (
-                <Schedule inspect={setOverlay} />
-              ) : (
-                <DueCalendar ledger={ledger} inspect={setOverlay} />
-              )}
+              <DueCalendar ledger={ledger} inspect={setOverlay} />
             </div>
             <Analytics inspect={setOverlay} ledger={ledger} />
           </>
@@ -409,10 +383,9 @@ export default function Home() {
           <div className="page-view" key={section}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h1>{section}</h1>
-              {canChooseSource && picker}
             </div>
             <Register
-              key={section + (canChooseSource ? source : "")}
+              key={section}
               section={section}
               inspect={setOverlay}
               ledger={ledger}
@@ -421,8 +394,7 @@ export default function Home() {
         )}
       </main>
       <footer>
-        OneLedger{" "}
-        <span>{ledger.sample ? "Sample data" : "Browser ledger"} · INR</span>
+        OneLedger <span>Demo workspace · INR</span>
       </footer>
       {overlay && (
         <Modal
@@ -476,8 +448,7 @@ export default function Home() {
             <p className="sub">
               OneLedger billing workspace
               <br />
-              {ledger.sample ? "Sample data" : "Browser ledger"} ·{" "}
-              {dateLabel(asOf, { dateStyle: "long" })}
+              Demo workspace · {dateLabel(asOf, { dateStyle: "long" })}
               <br />
               {customers.length} customers · {invoices.length} invoices
             </p>

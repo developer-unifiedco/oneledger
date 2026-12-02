@@ -1,63 +1,22 @@
 import { Dropdown } from "../components/dropdown";
-import {
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type FormEvent,
-} from "react";
-import { dateLabel, recent } from "../dashboard/model";
-import { EventTable } from "../dashboard/ui";
+import { useMemo, useRef, useState, type FormEvent } from "react";
+import { dateLabel } from "../dashboard/model";
 import { billingToday, invoiceMoney, paiseInput, parsePaise } from "./invoice";
 import {
-  decodePayments,
-  adjustmentSnapshot,
-  decodeAdjustments,
   PaymentError,
   paymentMethods,
-  paymentSnapshot,
   recordPayment,
-  subscribePayments,
   withBalances,
 } from "./receivables";
-import {
-  decodeInvoices,
-  emptyInvoiceSnapshot,
-  invoiceSnapshot,
-  subscribeInvoices,
-} from "./store";
-
-const samplePayments = recent.filter((row) => row.kind === "Payment");
+import { useWorkspace } from "./workspace";
 const fullDate = (day: string) => dateLabel(day, { dateStyle: "medium" });
 
 export function Payments() {
-  const issuedSnapshot = useSyncExternalStore(
-    subscribeInvoices,
-    invoiceSnapshot,
-    emptyInvoiceSnapshot,
-  );
-  const receivedSnapshot = useSyncExternalStore(
-    subscribePayments,
-    paymentSnapshot,
-    emptyInvoiceSnapshot,
-  );
-  const payments = useMemo(
-    () => decodePayments(receivedSnapshot),
-    [receivedSnapshot],
-  );
-  const creditSnapshot = useSyncExternalStore(
-    subscribePayments,
-    adjustmentSnapshot,
-    emptyInvoiceSnapshot,
-  );
+  const workspace = useWorkspace();
+  const { payments, adjustments: ledger } = workspace;
   const invoices = useMemo(
-    () =>
-      withBalances(
-        decodeInvoices(issuedSnapshot),
-        payments,
-        decodeAdjustments(creditSnapshot),
-      ),
-    [issuedSnapshot, payments, creditSnapshot],
+    () => withBalances(workspace.invoices, payments, ledger),
+    [workspace, payments, ledger],
   );
   const open = invoices.filter((row) => row.balance > 0);
   const [invoiceNumber, setInvoiceNumber] = useState("");
@@ -393,13 +352,9 @@ export function Payments() {
               )}
             </>
           ) : (
-            <p className="sub">No payments recorded in this browser yet.</p>
+            <p className="sub">No payments recorded yet.</p>
           )}
         </section>
-        <details className="tile invoice-samples">
-          <summary>Sample payments ({samplePayments.length})</summary>
-          <EventTable rows={samplePayments} />
-        </details>
       </div>
     </div>
   );

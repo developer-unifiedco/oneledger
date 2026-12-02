@@ -1,30 +1,20 @@
 import {
   useMemo,
-  useSyncExternalStore,
   useRef,
   useState,
   type FormEvent,
   type ReactNode,
 } from "react";
-import { dateLabel, invoices as demoInvoices, shift } from "../dashboard/model";
+import { dateLabel, shift } from "../dashboard/model";
 import { Icon } from "../dashboard/ledger-icon";
-import { Records } from "../dashboard/ui";
-import {
-  decodePayments,
-  adjustmentSnapshot,
-  decodeAdjustments,
-  paymentSnapshot,
-  subscribePayments,
-  withBalances,
-} from "./receivables";
+import { Modal } from "../dashboard/ui";
+import { withBalances } from "./receivables";
+import { useWorkspace } from "./workspace";
 import { InvoicePreview, type InvoicePreviewData } from "./invoice-preview";
 import {
-  decodeInvoices,
-  emptyInvoiceSnapshot,
   importInvoices,
-  invoiceSnapshot,
   issueBrowserInvoice,
-  subscribeInvoices,
+  updateInvoiceDueDate,
 } from "./store";
 import {
   invoiceMoney,
@@ -348,29 +338,15 @@ function Composer({
 }
 
 export function Invoices() {
-  const snapshot = useSyncExternalStore(
-    subscribeInvoices,
-    invoiceSnapshot,
-    emptyInvoiceSnapshot,
-  );
-  const received = useSyncExternalStore(
-    subscribePayments,
-    paymentSnapshot,
-    emptyInvoiceSnapshot,
-  );
-  const credits = useSyncExternalStore(
-    subscribePayments,
-    adjustmentSnapshot,
-    emptyInvoiceSnapshot,
-  );
+  const workspace = useWorkspace();
   const invoices = useMemo(
     () =>
       withBalances(
-        decodeInvoices(snapshot),
-        decodePayments(received),
-        decodeAdjustments(credits),
+        workspace.invoices,
+        workspace.payments,
+        workspace.adjustments,
       ),
-    [snapshot, received, credits],
+    [workspace],
   );
   const [draft, setDraft] = useState<Draft | null>(savedDraft);
   const [selected, setSelected] = useState<string>();
@@ -378,7 +354,7 @@ export function Invoices() {
   const [importError, setImportError] = useState("");
   const [importing, setImporting] = useState(false);
   const [term, setTerm] = useState("");
-  const [sampleTerm, setSampleTerm] = useState("");
+  const [editing, setEditing] = useState<IssuedInvoice>();
   const newButton = useRef<HTMLButtonElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
@@ -403,37 +379,14 @@ export function Invoices() {
     focusPreview();
   }
 
-  const sample =
-    demoInvoices.find((row) => row.id === (selected ?? "INV-0001")) ??
-    demoInvoices[0];
   const selectedInvoice =
-    invoices.find((row) => row.number === selected) ??
-    (!selected ? invoices[0] : undefined);
-  const sampleTotal = sample.amount * 100;
-  const savedPreview: InvoicePreviewData = selectedInvoice ?? {
-    number: sample.id,
-    customer: sample.customer,
-    issueDate: sample.day,
-    dueDate: sample.due,
-    items: [
-      {
-        description: "Sample billed item",
-        quantity: 1,
-        unitPrice: sampleTotal,
-        amount: sampleTotal,
-      },
-    ],
-    total: sampleTotal,
-    paid: sample.paid * 100,
-    credit: sample.credit * 100,
-    sample: true,
-  };
+    invoices.find((row) => row.number === selected) ?? invoices[0];
 
   const draftItems = draft?.items.map((item) => ({
     description: item.description,
     ...lineAmount(item.quantity, item.unitPrice),
   }));
-  const preview: InvoicePreviewData = draft
+  const preview: InvoicePreviewData | undefined = draft
     ? {
         customer: draft.customer,
         issueDate: draft.issueDate,
@@ -443,7 +396,7 @@ export function Invoices() {
           draftItems?.reduce((total, item) => total + (item.amount ?? 0), 0) ??
           0,
       }
-    : savedPreview;
+    : selectedInvoice;
   const printable = draft ? Boolean(validateInvoice(draft).invoice) : true;
   const rows = invoices.filter((row) =>
     (row.number + " " + row.customer)
@@ -601,39 +554,105 @@ export function Invoices() {
                   )}
                 </>
               ) : (
-                <p className="sub">No issued invoices in this browser yet.</p>
+                <p className="sub">No issued invoices yet.</p>
               )}
             </section>
-            <details className="tile invoice-samples">
-              <summary>Sample invoices ({demoInvoices.length})</summary>
-              <input
-                className="filter"
-                aria-label="Filter sample invoices"
-                name="sample-invoice-filter"
-                placeholder="Find a sample invoice…"
-                autoComplete="off"
-                value={sampleTerm}
-                onChange={(event) => setSampleTerm(event.target.value)}
-              />
-              <Records
-                rows={demoInvoices.filter((row) =>
-                  (row.id + " " + row.customer)
-                    .toLowerCase()
-                    .includes(sampleTerm.trim().toLowerCase()),
-                )}
-                inspect={(detail) => {
-                  if (detail.invoice) showPreview(detail.invoice.id);
-                }}
-              />
-            </details>
           </>
         )}
       </div>
-      <InvoicePreview
-        data={preview}
-        heading={previewHeading}
-        printable={printable}
-      />
+      {preview && (
+        <InvoicePreview
+          data={preview}
+          heading={previewHeading}
+          printable={printable}
+          editDueDate={
+            !draft && selectedInvoice
+              ? () => setEditing(selectedInvoice)
+              : undefined
+          }
+        />
+      )}
+      {editing && (
+        <DueDateEditor
+          key={editing.number}
+          invoice={editing}
+          close={() => setEditing(undefined)}
+          saved={() => {
+            setStatus("Due date updated for " + editing.number + ".");
+            setEditing(undefined);
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+function DueDateEditor({
+  invoice,
+  close,
+  saved,
+}: {
+  invoice: IssuedInvoice;
+  close: () => void;
+  saved: () => void;
+}) {
+  const [date, setDate] = useState(invoice.dueDate);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await updateInvoiceDueDate(invoice.number, date);
+      saved();
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Couldn’t save the due date.",
+      );
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={"Edit due date · " + invoice.number}
+      close={() => {
+        if (!pending.current) close();
+      }}
+    >
+      <form className="invoice-composer" onSubmit={save}>
+        <label htmlFor="edit-invoice-due">New due date</label>
+        <input
+          id="edit-invoice-due"
+          name="due-date"
+          type="date"
+          required
+          min={invoice.issueDate}
+          disabled={busy}
+          aria-describedby={error ? "edit-invoice-error" : undefined}
+          value={date}
+          onChange={(event) => setDate(event.target.value)}
+        />
+        <p className="invoice-error" id="edit-invoice-error" role="status">
+          {error}
+        </p>
+        <button
+          type="submit"
+          className="invoice-action invoice-primary mt-3"
+          disabled={busy}
+        >
+          {busy ? "Saving…" : "Save due date"}
+        </button>
+      </form>
+    </Modal>
   );
 }
